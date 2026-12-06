@@ -1,0 +1,38 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find project
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do unzip -o "$z"; done
+          F=$(find . -name build.gradle -not -path './.git/*' | head -1)
+          if [ -z "$F" ]; then echo "build.gradle nahi mila"; exit 1; fi
+          echo "DIR=$(dirname "$F")" >> $GITHUB_ENV
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 9.2.1 }
+      - name: Build
+        working-directory: ${{ env.DIR }}
+        run: |
+          set -o pipefail
+          gradle build --console=plain 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo '## BUILD ERRORS'
+            echo '```'
+            grep -E "error:|What went wrong|Could not|FAILED|Caused by|symbol:|location:" -A3 "$GITHUB_WORKSPACE/build.log" | head -80 || true
+            echo '```'
+          } >> $GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cosmetix-jar
+          path: |
+            ${{ env.DIR }}/build/libs/*.jar
+            !${{ env.DIR }}/build/libs/*-sources.jar
